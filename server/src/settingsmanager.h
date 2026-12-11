@@ -4,6 +4,10 @@
 #include <iostream>
 #include <fstream>
 #include <map>
+#include <thread>
+#include <mutex>
+#include <atomic>
+#include <condition_variable>
 
 #include "input/inputmanager.hpp"
 #include "logger.h"
@@ -16,6 +20,7 @@ class SettingsManager
 {
     public:
         SettingsManager();
+        ~SettingsManager();
 
         void SetRunAtStartup(bool enabled);
         void SetMinimizeToTaskbar(bool enabled);
@@ -39,6 +44,16 @@ class SettingsManager
         bool bMinToTaskbar;
 
         bool bAdbStarted;
+
+        // Re-creates the adb reverse tunnel when the device's USB connection
+        // resets (adb drops all tunnels when that happens)
+        std::thread adbWatchdog;
+        std::mutex adbWatchdogMutex;
+        std::condition_variable adbWatchdogCv;
+        std::atomic<bool> adbWatchdogRunning{false};
+
+        void StartADBWatchdog();
+        void StopADBWatchdog();
 
         std::string GetFilePath();
         void LoadConfigs();
