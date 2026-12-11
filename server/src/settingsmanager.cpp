@@ -2,6 +2,9 @@
 
 #include "adb.hpp"
 
+#include <chrono>
+#include <wx/app.h>
+
 SettingsManager::SettingsManager() : bAdbStarted(false)
 {
     #ifdef _WIN32
@@ -14,6 +17,11 @@ SettingsManager::SettingsManager() : bAdbStarted(false)
     #endif
 
     LoadConfigs();
+}
+
+SettingsManager::~SettingsManager()
+{
+    StopADBWatchdog();
 }
 
 void SettingsManager::LoadConfigs()
@@ -123,6 +131,8 @@ void SettingsManager::ADBOn()
     #ifdef _WIN32
         //a = system("adb reverse tcp:6969 tcp:6969");        
         bAdbStarted = adb::start(6969);
+        if(bAdbStarted)
+            StartADBWatchdog();
     #else
         a = system("./adb reverse tcp:6969 tcp:6969");
         if(a == 0)
@@ -141,6 +151,7 @@ void SettingsManager::ADBOff()
     {
         #ifdef _WIN32
             //int a = system("adb reverse --remove-all");
+            StopADBWatchdog();
             adb::kill(6969);
         #else
             int a = system("./adb reverse --remove-all");
@@ -153,4 +164,69 @@ void SettingsManager::ADBOff()
 bool SettingsManager::ADBState()
 {
     return bAdbStarted;
+}
+
+void SettingsManager::StartADBWatchdog()
+{
+    #ifdef _WIN32
+        StopADBWatchdog();
+        adbWatchdogRunning = true;
+
+        adbWatchdog = std::thread([this]() {
+            const int port = 6969;
+            bool tunnelLost = false;
+
+            // The logger writes to the GUI, so log from the main thread.
+            // Skip the message if ADB was turned off in the meantime, the
+            // log window may already be gone at that point (app closing)
+            auto log = [this](std::string message) {
+                wxTheApp->CallAfter([this, message]() {
+                    if(adbWatchdogRunning)
+                        LOG(message);
+                });
+            };
+
+            std::unique_lock<std::mutex> lock(adbWatchdogMutex);
+            while(adbWatchdogRunning)
+            {
+                adbWatchdogCv.wait_for(lock, std::chrono::seconds(3), [this]() { return !adbWatchdogRunning; });
+                if(!adbWatchdogRunning)
+                    break;
+
+                lock.unlock();
+                if(!adb::isReversed(port))
+                {
+                    if(!tunnelLost)
+                    {
+                        tunnelLost = true;
+                        log("[ADB:" + std::to_string(port) + "] Tunnel lost (device USB connection reset), restoring...");
+                    }
+
+                    if(adb::reverse(port))
+                    {
+                        tunnelLost = false;
+                        log("[ADB:" + std::to_string(port) + "] Tunnel restored, reconnect from the phone");
+                    }
+                }
+                else if(tunnelLost)
+                {
+                    tunnelLost = false;
+                    log("[ADB:" + std::to_string(port) + "] Tunnel restored");
+                }
+                lock.lock();
+            }
+        });
+    #endif
+}
+
+void SettingsManager::StopADBWatchdog()
+{
+    {
+        std::lock_guard<std::mutex> lock(adbWatchdogMutex);
+        adbWatchdogRunning = false;
+    }
+    adbWatchdogCv.notify_all();
+
+    if(adbWatchdog.joinable())
+        adbWatchdog.join();
 }

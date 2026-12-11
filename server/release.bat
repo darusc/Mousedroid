@@ -14,7 +14,7 @@ copy /y app.ico dist
     echo MOVE_SENSITIVITY=10
     echo RUN_STARTUP=0
     echo SCROLL_SENSITIVITY=3 
-)>distconfig.ini
+)>dist\config.ini
 
 echo Deployment to "dist" complete!
 pause
