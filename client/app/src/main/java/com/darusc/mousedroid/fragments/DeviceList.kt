@@ -20,6 +20,7 @@ import androidx.core.widget.addTextChangedListener
 import androidx.databinding.DataBindingUtil
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
+import androidx.fragment.app.viewModels
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -48,7 +49,7 @@ class DeviceList : Fragment() {
         get() = arguments?.getSerializable("CONNECTION_MODE") as Connection.Mode
 
     private val connectionViewModel: ConnectionViewModel by activityViewModels()
-    private val deviceListViewModel: DeviceListViewModel by activityViewModels {
+    private val deviceListViewModel: DeviceListViewModel by viewModels {
         if(connectionMode == Connection.Mode.BLUETOOTH) {
             val devices = BluetoothAdapterWrapper.getInstance()?.pairedDevices ?: emptySet()
             DeviceListViewModel.Factory(devices)
@@ -188,8 +189,12 @@ class DeviceList : Fragment() {
         }
 
         deviceAddBtn.setOnClickListener {
-            deviceListViewModel.add(name.text.toString(), address.text.toString())
-            popup.dismiss()
+            if(deviceListViewModel.add(name.text.toString(), address.text.toString())) {
+                popup.dismiss()
+            } else {
+                name.error = getString(R.string.deviceNameInUse)
+                name.requestFocus()
+            }
         }
 
         pView.findViewById<MaterialButton>(R.id.cancelAdd).setOnClickListener {
