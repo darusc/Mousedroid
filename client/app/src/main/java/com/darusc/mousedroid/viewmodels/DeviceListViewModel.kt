@@ -73,9 +73,12 @@ class DeviceListViewModel(
         updateState()
     }
 
-    fun add(name: String, address: String) {
-        sharedPreferences?.edit { putString(name, address) }
+    fun add(name: String, address: String): Boolean {
+        if(sharedPreferences == null || sharedPreferences.contains(name)) return false
+
+        sharedPreferences.edit { putString(name, address) }
         updateState()
+        return true
     }
 
     fun remove(name: String) {
